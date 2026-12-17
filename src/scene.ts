@@ -6,7 +6,7 @@ document.body.prepend(renderer.domElement)
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 world.background=new T.Color(0x89d8fa)
-world.fog=new T.FogExp2(0xb5ecff,.008)
+world.fog=new T.FogExp2(0xb5ecff,.012)
 const sun=new T.DirectionalLight(0xffedca,2.05)
 sun.position.set(-18,32,12);sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-35,right:35,top:35,bottom:-35,far:95})
@@ -82,19 +82,16 @@ for(const p of pads){
 }
 batch(land)
 export const hero=group(world)
-shape(hero,0x226ada,0,.86,0,1,1,1,8)
-export let zoom=20,overview=false
+export let zoom=24,overview=false
 function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight)}
 window.addEventListener('resize',resize);resize()
 window.addEventListener('wheel',e=>{if(e.target===renderer.domElement)zoom=T.MathUtils.clamp(zoom+Math.sign(e.deltaY)*2,12,38)})
 const focus=new T.Vector3(),offset=new T.Vector3(0,17,13)
-export function render(p:Point,dt:number,menu=false,enemies:Point[]=[]){
- mobs.forEach(m=>m.visible=false);enemies.forEach((e,i)=>{const m=mobs[i]??=shape(world,0xef4444,0,0,0,1,1,1,-1);m.visible=true;m.position.set(e.x,.5,e.z)})
- hero.position.set(p.x,0,p.z)
- const k=1-Math.exp(-7*dt),s=Math.max(76,80/cam.aspect)
- focus.lerp(menu?new T.Vector3(-5,2,3):overview?new T.Vector3():new T.Vector3(p.x,0,p.z),k)
- offset.lerp(menu?new T.Vector3(9,9,17):overview?new T.Vector3(0,s,.32*s):new T.Vector3(0,.78*zoom,.626*zoom),k)
+export function render(p:Point,dt:number,menu=false){
+ hero.position.x=p.x;hero.position.z=p.z; (world.fog as T.FogExp2).density=menu?.018:.003
+ const k=menu?1:1-Math.exp(-7*dt),s=Math.max(84,82/cam.aspect)
+ focus.lerp(menu?new T.Vector3(-3.9,2.7,1.8):overview?new T.Vector3(0,0,2):new T.Vector3(p.x,0,p.z),k)
+ offset.lerp(menu?new T.Vector3(6,5,14):overview?new T.Vector3(0,s,.32*s):new T.Vector3(0,.78*zoom,.626*zoom),k)
  cam.position.copy(focus).add(offset);cam.lookAt(focus);renderer.render(world,cam)
 }
 export function toggle(){overview=!overview}
-const mobs:T.Mesh[]=[]
