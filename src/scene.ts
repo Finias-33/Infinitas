@@ -88,7 +88,8 @@ function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
 window.addEventListener('resize',resize);resize()
 window.addEventListener('wheel',e=>{if(e.target===renderer.domElement)zoom=T.MathUtils.clamp(zoom+Math.sign(e.deltaY)*2,12,38)})
 const focus=new T.Vector3(),offset=new T.Vector3(0,17,13)
-export function render(p:Point,dt:number,menu=false){
+export function render(p:Point,dt:number,menu=false,enemies:Point[]=[]){
+ mobs.forEach(m=>m.visible=false);enemies.forEach((e,i)=>{const m=mobs[i]??=shape(world,0xef4444,0,0,0,1,1,1,-1);m.visible=true;m.position.set(e.x,.5,e.z)})
  hero.position.set(p.x,0,p.z)
  const k=1-Math.exp(-7*dt),s=Math.max(76,80/cam.aspect)
  focus.lerp(menu?new T.Vector3(-5,2,3):overview?new T.Vector3():new T.Vector3(p.x,0,p.z),k)
@@ -96,3 +97,4 @@ export function render(p:Point,dt:number,menu=false){
  cam.position.copy(focus).add(offset);cam.lookAt(focus);renderer.render(world,cam)
 }
 export function toggle(){overview=!overview}
+const mobs:T.Mesh[]=[]
