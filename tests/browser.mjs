@@ -37,7 +37,10 @@ try {
   const state = () =>
     p.evaluate(() => JSON.parse(localStorage.getItem("Infinitas-v1")));
   const g = await state();
-  assert.equal(g.buildings[0].k, 0);
+  const built = Object.values(g.buildings);
+  assert.equal(built.length, 1);
+  assert.ok([0, 4].includes(built[0].i));
+  assert.equal(built[0].k, 0);
   assert.equal(g.gold, 270);
   assert.ok(g.p.x > 0);
   await p.waitForFunction(
@@ -53,7 +56,7 @@ try {
   assert.ok(saved.gold > 270);
   await p.reload();
   await click("continue");
-  assert.equal((await state()).buildings[0].k, 0);
+  assert.equal((await state()).buildings[built[0].i].k, 0);
   assert.deepEqual(errors, []);
   console.log("Browser smoke passed:", saved.phase, saved.gold, saved.w);
 } finally {
