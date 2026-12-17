@@ -23,3 +23,13 @@ test('single gate diverts, double gate breaks, repairs cost gold',()=>{
  if(!both){g.hurt(g.buildings[7],100);const gold=g.gold;assert.ok(g.buy(7,6,-1));assert.ok(g.gold<gold)}
  }
 })
+test('technology parents, caps and exclusive paths',()=>{
+ const g=new Game();g.gold=10000;g.points=36
+ assert.ok(!g.research(1))
+ for(let i=0;i<32;i++)assert.ok(g.research(i))
+ assert.equal(g.points,0);assert.ok(g.stats()[0]>26);assert.equal(g.hp,1000)
+ for(let j=0;j<4;j++)assert.ok(g.buy(0,0,j===3?2:0))
+ assert.ok(!g.buy(0,0,1));assert.ok(g.spec(g.buildings[0]).damage>120)
+ for(let j=0;j<3;j++)assert.ok(g.upgrade(4))
+ assert.ok(!g.upgrade(4))
+})

@@ -12,7 +12,7 @@ export class Game extends Base{
  emit=(e:Event)=>{}
  begin(){
  if(this.phase!=='ready')return
- const plan=wave(this.w);this.queue=plan.queue;this.delay=plan.delay;this.phase='fight';this.spawn=0
+ const plan=wave(this.w);this.queue=plan.queue;this.delay=plan.delay;this.emergency=true;this.phase='fight';this.spawn=0
  }
  add(){
  const {type,side,elite}=this.queue.shift()!,id=++this.uid,lane=(Math.floor(id/2)+id)%2?1:-1,l=lane*(.85+id%5*.31)
@@ -22,17 +22,34 @@ export class Game extends Base{
  }
  damage(e:Enemy,n:number,kind:number,crit=false){
  if(e.hp<=0)return
- n=Math.round(n*(e.type===2&&kind<2?.62:1))
+ n=Math.round(n*(e.elite?1+.35*this.has(5):1)*(kind===4?1+.3*this.has(24):1)*(kind>=2?(1+.4*this.has(31))*(e.slow>0?1+.4*this.has(30):1):1)*(e.type===2&&kind<2?.62:1))
  e.hp-=n;e.flash=.095
  this.emit({name:crit?'crit':'hit',p:e,value:String(n)})
  if(e.hp<=0){
- const pay=monsters[e.type][4]
+ const pay=Math.round(monsters[e.type][4]*(1+.2*this.has(16)+.3*this.has(23)))+(e.elite?20*this.has(21):0)
  this.gold+=pay;this.emit({name:'coin',p:e,value:'+'+pay})
  }
  }
- stats(){return heroStats.map((s,i)=>s[1]+this.levels[i]*s[2])}
+ pools:(Point&{t:number,damage:number})[]=[]
+ emergency=true
+ get capacity(){return economy.keep+300*this.has(12)}
+ override research(id:number){
+ if(!super.research(id))return false
+ if(id===12)this.hp+=300
+ return true
+ }
+ price(i:number){return Math.ceil((44+this.levels[i]*31)*(i===4||i===10?2.5:1))}
+ upgrade(i:number){
+ if(this.levels[i]>=heroStats[i][3]||this.gold<this.price(i))return false
+ this.gold-=this.price(i);this.levels[i]++;return true
+ }
+ stats(){
+ const s=heroStats.map((s,i)=>s[1]+this.levels[i]*s[2])
+ s[0]*=this.power();s[1]*=this.haste();s[5]+=this.has(4);s[6]+=15*this.has(2)
+ return s
+ }
  fire(p:Point,e:Enemy,damage:number,speed:number,pierce=0,splash=0,chain=0,kind=0,crit=false){
- this.shots.push({x:p.x,z:p.z,target:e.id,damage,speed,pierce,splash,chain,kind,crit,hits:[]})
+ this.shots.push({x:p.x,z:p.z,target:e.id,damage,speed:speed*(1+.4*this.has(3)),pierce,splash,chain,kind,crit,hits:[]})
  this.emit({name:'shot',p})
  }
  near(p:Point,r:number){return this.enemies.filter(e=>e.hp>0&&dist(e,p)<=r).sort((a,b)=>dist(p,a)-dist(p,b))}
@@ -46,7 +63,7 @@ export class Game extends Base{
  this.damage(e,b.damage,b.kind,b.crit);b.hits.push(e.id)
  if(b.splash){
  this.emit({name:'blast',p:e,r:b.splash})
- for(const a of this.near(e,b.splash))if(a!==e)this.damage(a,b.damage*.64,b.kind)
+ for(const a of this.near(e,b.splash))if(a!==e)this.damage(a,b.damage*.64*(1+.4*this.has(6)),b.kind)
  }
  const next=this.near(e,4).find(a=>!b.hits.includes(a.id))
  b.target=-1
@@ -59,30 +76,47 @@ export class Game extends Base{
  this.shots=this.shots.filter(b=>b.target>=0)
  }
  hurt(b:Building,n:number){
- b.hp-=Math.ceil(n)
+ b.hp-=Math.ceil(n*(b.k<6?1-.3*this.has(13):1)*(1-.25*this.has(15)))
  if(b.hp<=0)delete this.buildings[b.i]
  this.emit({name:b.hp<=0?'destroy':'hurt',p:pads[b.i]})
  }
  defend(dt:number){
  for(const b of Object.values(this.buildings)){
+ if(this.has(11))b.hp=Math.min(this.max(b),b.hp+3*dt)
  b.cd-=dt
+ if(b.k===5&&b.branch===2&&b.cd<=0){
+ for(const a of Object.values(this.buildings))if(dist(pads[b.i],pads[a.i])<=this.spec(b).range)a.hp=Math.min(this.max(a),a.hp+18)
+ b.cd=1
+ }
  if(b.cd>0||b.k===6||b.k===7||b.k===5)continue
  const p=pads[b.i],{damage,range,rate}=this.spec(b)
  const targets=this.near(p,range),e=targets[0]
  if(!e)continue
  b.cd=b.k===8?.3:1/rate
  if(b.k===8){for(const a of targets)a.slow=.6;continue}
- if(b.k===0)this.fire(p,e,damage,22)
- if(b.k===1)this.fire(p,e,damage,13,0,2.6,0,1)
- if(b.k===3)this.fire(p,e,damage,45,0,0,2,3)
- if(b.k===2||b.k===4){
- this.emit({name:b.k===2?'ice':'fire',p:e,to:p,r:2.2})
- for(const a of this.near(e,2.2)){
- if(b.k===2)a.slow=2
- else{a.burn=2;a.dot=damage*.6}
- this.damage(a,damage,b.k)
+ const q=b.branch,k=b.k,duration=2+this.has(29)
+ if(k===0)for(const a of targets.slice(0,q===1?3:1))this.fire(p,a,damage,22,(q===2?3:0)+this.has(4))
+ if(k===1)for(let i=0;i<(q===2?3:1);i++)this.fire(p,targets[i%targets.length],damage,14-i*3,0,q===1?4:2.6,0,1)
+ if(k===3){
+ for(const a of q===2?targets:[e]){
+ this.emit({name:'bolt',p,to:a})
+ this.fire(p,a,damage,55,0,0,(q===1?6:q===2?0:2)+this.has(26),3)
  }
  }
+ if(k===2||k===4){
+ const r=k===2&&q===2?3.3:2.2
+ this.emit({name:k===2?'ice':'fire',p:e,to:p,r})
+ if(k===4&&q===2)this.pools.push({x:e.x,z:e.z,t:duration,damage})
+ for(const a of k===4&&q===1?targets:this.near(e,r)){
+ if(k===2){a.slow=duration;if(q===1&&Math.random()<.3)a.ice=1.4}
+ else{
+ if(q===1&&((a.x-p.x)*(e.x-p.x)+(a.z-p.z)*(e.z-p.z))<.73*dist(a,p)*dist(e,p))continue
+ a.burn=duration;a.dot=damage*.6*(1+.5*this.has(27))
+ }
+ this.damage(a,damage,k)
+ }
+ }
+
  }
  }
  advance(e:Enemy,dt:number){
@@ -96,7 +130,7 @@ export class Game extends Base{
  for(const a of this.near(e,5))if(a!==e)a.hp=Math.min(a.max,a.hp+a.max*.13)
  this.emit({name:'heal',p:e,r:5})
  }
- const step=m[2]*dt*(e.slow>0?.54:1)*(e.elite?1.1:1)
+ const step=m[2]*dt*(e.slow>0?.54-.24*this.has(25):1)*(e.elite?1.1:1)
  const atk=m[3]*(1+.07*this.w)*(e.elite?1.4:1)
  if(e.d<=2.85){
  if(e.cd<=0){this.hp=Math.max(0,this.hp-Math.round(atk));e.cd=1;this.emit({name:'hurt',p:origin})}
@@ -134,12 +168,15 @@ export class Game extends Base{
  this.cd=1/s[1]
  }
  }
+ if(this.emergency&&this.has(14)&&this.hp<this.capacity*.25){this.emergency=false;this.hp+=100}
+ for(const f of this.pools){f.t-=dt;for(const a of this.near(f,2.2)){a.burn=Math.max(.4,a.burn);a.dot=f.damage*(1+.5*this.has(27))}}
+ this.pools=this.pools.filter(f=>f.t>0)
  this.defend(dt);this.project(dt)
  for(const a of this.enemies)if(a.hp>0)this.advance(a,dt)
  this.enemies=this.enemies.filter(a=>a.hp>0)
  if(!this.hp)this.phase='lost'
  else if(!this.enemies.length&&!this.queue.length){
- this.shots=[];this.gold+=economy.reward;this.points+=this.w%5?1:economy.techBoss
+ this.pools=[];this.shots=[];this.gold+=economy.reward+35*this.has(20)+Math.min(80,Math.floor(this.gold*.08))*this.has(22);this.points+=this.w%5?1:economy.techBoss
  this.phase=this.w===economy.final?'won':'ready';this.w++
  }
  }
