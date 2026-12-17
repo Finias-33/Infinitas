@@ -1,10 +1,11 @@
+import {Base,type Building} from './build'
 import {walk,dist,start,road,edge,pads,gate,blocked,type Point} from './map'
 import {wave,monsters,economy,heroStats} from './config'
 export type Enemy=Point&{type:number,id:number,hp:number,max:number,side:number,lane:number,d:number,l:number,elite:boolean,cd:number,slow:number,ice:number,burn:number,dot:number,flash:number,skill:number}
 type Shot=Point&{target:number,damage:number,speed:number,pierce:number,splash:number,chain:number,kind:number,crit:boolean,hits:number[]}
 export type Event={name:string,p:Point,to?:Point,value?:string,r?:number}
 const origin={x:0,z:0}
-export class Game{
+export class Game extends Base{
  p={...start};hp=economy.keep;gold=economy.initial;points=0;w=1;phase:'ready'|'fight'|'lost'|'won'='ready'
  enemies:Enemy[]=[];shots:Shot[]=[];queue:ReturnType<typeof wave>['queue']=[]
  spawn=0;uid=0;cd=0;time=0;delay=1;levels=heroStats.map(()=>0)
@@ -57,9 +58,37 @@ export class Game{
  }
  this.shots=this.shots.filter(b=>b.target>=0)
  }
+ hurt(b:Building,n:number){
+ b.hp-=Math.ceil(n)
+ if(b.hp<=0)delete this.buildings[b.i]
+ this.emit({name:b.hp<=0?'destroy':'hurt',p:pads[b.i]})
+ }
+ defend(dt:number){
+ for(const b of Object.values(this.buildings)){
+ b.cd-=dt
+ if(b.cd>0||b.k===6||b.k===7||b.k===5)continue
+ const p=pads[b.i],{damage,range,rate}=this.spec(b)
+ const targets=this.near(p,range),e=targets[0]
+ if(!e)continue
+ b.cd=b.k===8?.3:1/rate
+ if(b.k===8){for(const a of targets)a.slow=.6;continue}
+ if(b.k===0)this.fire(p,e,damage,22)
+ if(b.k===1)this.fire(p,e,damage,13,0,2.6,0,1)
+ if(b.k===3)this.fire(p,e,damage,45,0,0,2,3)
+ if(b.k===2||b.k===4){
+ this.emit({name:b.k===2?'ice':'fire',p:e,to:p,r:2.2})
+ for(const a of this.near(e,2.2)){
+ if(b.k===2)a.slow=2
+ else{a.burn=2;a.dot=damage*.6}
+ this.damage(a,damage,b.k)
+ }
+ }
+ }
+ }
  advance(e:Enemy,dt:number){
  const m=monsters[e.type]
  e.cd-=dt;e.skill-=dt;e.flash-=dt;e.slow-=dt;e.ice-=dt;e.burn-=dt
+ if(e.burn>0&&e.hp<=e.dot*dt){this.damage(e,1,4);return}
  if(e.burn>0)e.hp-=e.dot*dt
  if(e.ice>0)return
  if(e.skill<=0&&(e.type===5||e.type===6)){
@@ -73,12 +102,28 @@ export class Game{
  if(e.cd<=0){this.hp=Math.max(0,this.hp-Math.round(atk));e.cd=1;this.emit({name:'hurt',p:origin})}
  return
  }
+ const wall=(lane:number)=>this.buildings[e.side*8+(lane===1?7:3)]
+ const barrier=wall(e.lane)
+ if(e.d>=gate+1&&barrier){
+ if(!wall(-e.lane)&&e.d<gate+4){
+ if(Math.abs(e.l+e.lane*1.45)<.13)e.lane*=-1
+ else{e.l-=e.lane*step;Object.assign(e,road(e.side,e.d,e.l));return}
+ }else if(e.d<=gate+1.12){
+ if(e.cd<=0){this.hurt(barrier,atk*(e.type===4?3:1));e.cd=1}
+ return
+ }
+ }
+ if(e.type===4&&e.cd<=0){
+ const target=Object.values(this.buildings).find(b=>b.k<6&&dist(pads[b.i],e)<4.5)
+ if(target){this.hurt(target,atk*2);e.cd=1}
+ }
+ if(this.enemies.some(a=>a.side===e.side&&a.hp>0&&a.d<e.d&&a.d>e.d-.89&&Math.abs(a.l-e.l)<.77))return
  e.d-=step
  Object.assign(e,road(e.side,e.d,e.l))
  }
  step(dt:number,x=0,z=0){
  const s=this.stats(),v=dt*s[3]/Math.max(1,Math.hypot(x,z))
- walk(this.p,x*v,z*v,()=>false)
+ walk(this.p,x*v,z*v,i=>!!this.buildings[i])
  if(this.phase!=='fight')return
  this.time+=dt;this.spawn-=dt;this.cd-=dt
  if(this.spawn<=0&&this.queue.length){this.add();this.spawn=this.delay}
@@ -89,7 +134,7 @@ export class Game{
  this.cd=1/s[1]
  }
  }
- this.project(dt)
+ this.defend(dt);this.project(dt)
  for(const a of this.enemies)if(a.hp>0)this.advance(a,dt)
  this.enemies=this.enemies.filter(a=>a.hp>0)
  if(!this.hp)this.phase='lost'

@@ -13,3 +13,13 @@ test('boss cadence and defeat',()=>{
  for(let i=0;i<2000;i++)g.step(1/30)
  assert.equal(g.phase,'lost')
 })
+test('single gate diverts, double gate breaks, repairs cost gold',()=>{
+ for(const both of [true,false]){
+ const g=new Game();g.p={x:16,z:0};g.begin();g.queue=[{side:0,type:4,elite:false}];g.add()
+ const a=g.enemies[0];a.lane=1;a.l=1.4
+ assert.ok(g.buy(7,6));if(both)g.buy(3,6)
+ for(let i=0;i<900;i++)g.step(1/30)
+ assert.ok(g.hp<700);assert.equal(!!g.buildings[7],!both)
+ if(!both){g.hurt(g.buildings[7],100);const gold=g.gold;assert.ok(g.buy(7,6,-1));assert.ok(g.gold<gold)}
+ }
+})
